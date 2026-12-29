@@ -240,6 +240,23 @@ static size_t headerCallback(char* buffer, size_t size, size_t nitems, void* use
     return totalSize;
 }
 
+// The session token out of a body before it goes to the log: people share their logs.
+static std::string withoutToken(std::string text) {
+    static const char* const keys[] = { "\"token\":", "\"access_token\":", "\"refresh_token\":" };
+    for (const char* key : keys) {
+        size_t at = 0;
+        while ((at = text.find(key, at)) != std::string::npos) {
+            at += strlen(key);
+            size_t open = text.find_first_not_of(" \t\r\n", at);
+            if (open == std::string::npos || text[open] != '"') continue;
+            size_t close = text.find('"', open + 1);
+            if (close == std::string::npos) close = text.size();
+            text.replace(open + 1, close - open - 1, "...");
+        }
+    }
+    return text;
+}
+
 // curl helper for easy requests to discord,
 // specify url, method, headers, and body as needed and a pointer to a string to store the response in, and the size of that string.
 bool sendRequest(const char* url, const char* method, struct curl_slist* headers, const char* body, std::string* response) {
@@ -247,7 +264,7 @@ bool sendRequest(const char* url, const char* method, struct curl_slist* headers
     // token requests/responses carry secrets - never put those in the log
     const bool secret = strstr(url, "oauth2") != NULL;
     if (body != NULL && !secret) {
-        writeToLog("[Discord] Request Body: %s", body);
+        writeToLog("[Discord] Request Body: %s", withoutToken(body).c_str());
     }
 
     CURL *curl = curl_easy_init();
@@ -329,7 +346,7 @@ bool sendRequest(const char* url, const char* method, struct curl_slist* headers
             if (response != NULL) {
                 writeToLog("[Discord] cURL request successful. Response length: %zu", response->size());
                 if (!secret)
-                    writeToLog("[Discord] Response Body: %s", response->c_str());
+                    writeToLog("[Discord] Response Body: %s", withoutToken(*response).c_str());
             } else {
                 writeToLog("[Discord] cURL request successful. (No response expected)");
             }

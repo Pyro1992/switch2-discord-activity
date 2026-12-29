@@ -55,6 +55,12 @@ extern bool g_iconCheckLater;
  */
 int getEshopPage(u64 titleId, std::string& out_url, bool cacheOnly);
 
+/**
+ * The game's name in Nintendo's store, for a title whose own name can't be read.
+ * @return 1 = found (kept on the SD card), 0 = the store doesn't list it, -1 = couldn't ask.
+ */
+int getEshopName(u64 titleId, std::string& out_name);
+
 /// sdmc:/config/switchrpc.ini, written by the Switch Discord Activity app.
 struct Settings {
     bool enabled = true;        ///< master switch: off = no Discord status at all
@@ -139,6 +145,7 @@ typedef struct {
 	u64 pid;          ///< process id
 	u64 tid;          ///< title id
 	char title_name[513];  ///< Title name 512 + 1 for null terminator
+	bool name_found;       ///< false: the console gave no readable name, title_name is the title ID
 } AppInfo;
 
 /**

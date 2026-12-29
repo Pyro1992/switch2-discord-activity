@@ -2,8 +2,6 @@
 
 Port by [Pyro1992](https://github.com/Pyro1992) of [saekaze/switch-discord-activity](https://github.com/saekaze/switch-discord-activity) 1.1.10 for the **Nintendo Switch 2 running kaiHEN**. The Switch 1 version is unchanged: everything Switch 2 is behind `__SWITCH2__`.
 
-*Deutsch weiter unten.*
-
 <p align="center">
   <img src="docs/switch2/discord-status.png" alt="Discord status: Mario Kart World on Nintendo Switch 2" width="420"><br>
   <em>Your Discord status, with the game's icon from Nintendo's store</em>
@@ -20,7 +18,7 @@ Port by [Pyro1992](https://github.com/Pyro1992) of [saekaze/switch-discord-activ
 |---|---|---|
 | Plugin | `kaihen/plugins/switch-discord-activity/switch-discord-activity.nso` | Runs in the background as a kaiHEN plugin and sets your Discord status |
 | App | `switch/switch-discord-activity/switch-discord-activity.nro` | Log in once (QR code), settings, *Prepare icons*, diagnostics. English / German |
-| Overlay (**experimental**) | `switch/.overlays/switch-discord-activity.ovl` | Every setting in-game, plus *Restart module*. **Needs Ultrahand for Switch 2, not officially released yet** (see below) |
+| Overlay (**experimental**) | `switch/.overlays/switch-discord-activity.ovl` | Every setting in-game, plus *Restart module*. **Needs Ultrahand for Switch 2** (see below) |
 
 ## Install
 
@@ -32,13 +30,14 @@ Port by [Pyro1992](https://github.com/Pyro1992) of [saekaze/switch-discord-activ
 
 ## The overlay is experimental: it needs Ultrahand
 
-The overlay is built with [ppkantorski's libultrahand](https://github.com/ppkantorski/libultrahand) (`nx2-develop`) and runs in **Ultrahand for Switch 2**. At the time of this release there is **no official Ultrahand release for Switch 2**: you have to build Ultrahand / nx-ovlloader for Switch 2 yourself to use the overlay. The plugin and the app work without it.
+The overlay is built with [ppkantorski's libultrahand](https://github.com/ppkantorski/libultrahand) and runs in **Ultrahand for Switch 2**, which is part of [Ultrahand Overlay 2.7.0](https://github.com/ppkantorski/Ultrahand-Overlay/releases/tag/v2.7.0) and later. That release needs **kaiHEN 1.0.0 or later**. The plugin and the app work without Ultrahand.
 
 ## What's different from the Switch 1 version
 
 - **kaiHEN plugin** instead of an Atmosphère sysmodule: started by HEN, stops and restarts cleanly from Ultrahand / the overlay.
 - **The running game comes from kaiHEN** (`pluginRunningApplication`): pm:dmnt doesn't report it on Switch 2.
 - **"on Nintendo Switch 2"** on Discord.
+- **Game names:** on some consoles the usual query gives no name. The plugin and the app then ask with the newer one, and the plugin looks the name up in Nintendo's European store as a last resort.
 - **Icons:** the Switch 2 reports every game with a `04…` ID (Switch 1 games too). Icons come from **Nintendo's US store** first (the store pages are looked up through public DNS, 1.1.1.1 / 8.8.8.8, as SeedSwap does, because modded consoles usually block Nintendo in their own DNS; only the public web page is fetched, no console certificate or account), then **tinfoil** under the matching `0100…` ID, then the game's own icon uploaded. Discord doesn't show icons uploaded to catbox, so that is only the last resort.
 - **App without SDL2** (there is none for Switch 2): a text UI with the QR code drawn in blocks. Languages English / German.
 - **No self-update** on Switch 2 (the published files are the Switch 1 ones).
@@ -72,12 +71,4 @@ curl is devkitPro's Switch portlib (its TLS is the console's ssl service, which 
 
 ---
 
-## Deutsch
-
-Port von [saekaze/switch-discord-activity](https://github.com/saekaze/switch-discord-activity) für die **Switch 2 mit kaiHEN**, von [Pyro1992](https://github.com/Pyro1992).
-
-**Installieren:** `kaihen` und `switch` aus dem Release-Zip ins SD-Hauptverzeichnis kopieren, Konsole neu starten und kaiHEN starten. Danach die App **Discord Activity** im hbmenu öffnen → *Mit Discord anmelden* → QR-Code mit dem Handy scannen (gleiches WLAN) → in Discord *Autorisieren*. Einmal *Icons vorbereiten* → **[Y] Von vorn**. In Discord unter *Einstellungen → Aktivitäts-Privatsphäre* das Teilen der Aktivität einschalten.
-
-**Overlay (experimentell):** braucht **Ultrahand für die Switch 2**. Das gibt es zum Zeitpunkt dieses Releases noch nicht offiziell, man muss es selbst bauen (ppkantorskis `nx2-develop`). Plugin und App laufen auch ohne Overlay.
-
-**Getestet** auf der Switch 2 mit kaiHEN aus ppkantorskis Stand (Dezember 2026).
+Created with help from AI (Claude) to speed up development.

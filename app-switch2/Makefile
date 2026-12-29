@@ -1,5 +1,5 @@
 #---------------------------------------------------------------------------------
-# kaiHEN Neustart (Switch 2, libounce): make  ->  kaihen-neustart.nro
+# Discord Activity app (Switch 2, libounce): make  ->  switch-discord-activity.nro
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 ifeq ($(strip $(DEVKITPRO)),)
@@ -18,7 +18,7 @@ INCLUDES	:=	source ../include
 ICON		:=	../app/icon.jpg
 
 ARCH	:=	$(SWITCH2_CPU) -mtp=soft -fPIE
-CFLAGS	:=	-I$(PORTLIBS_PATH)/switch/include -g -Wall -O2 -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDE) -D__SWITCH__
+CFLAGS	:=	-ffile-prefix-map=$(TOPDIR)/= -I$(PORTLIBS_PATH)/switch/include -g -Wall -O2 -ffunction-sections $(ARCH) $(DEFINES) $(INCLUDE) -D__SWITCH__
 CXXFLAGS	:= $(CFLAGS)
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)

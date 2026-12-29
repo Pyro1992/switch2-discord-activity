@@ -10,7 +10,7 @@
 #include <json-c/json.h>
 #include <curl/curl.h>
 #include "utilities.hpp"
-#include "nacp_name.h"
+#include "title_name.h"
 #include "logging.hpp"
 #include "discord.hpp"
 
@@ -21,6 +21,8 @@
 // v2: 1.1.1 and older cached "no page" when the eShop search was merely
 // blocked, so those answers aren't trusted
 #define PAGE_CACHE_PATH "sdmc:/config/switchrpc-eshop-pages-v2.json"
+// store names of titles whose own name couldn't be read
+#define NAME_CACHE_PATH "sdmc:/config/switchrpc-eshop-names.json"
 
 static bool loadIconFromCache(const char* titleId, std::string& out_url, const char* path = ICON_CACHE_PATH) {
     std::ifstream file(path);
@@ -82,7 +84,8 @@ static void saveIconToCache(const char* titleId, const char* url, const char* pa
 }
 
 // 1 = found, 0 = the eShop doesn't list it, -1 = couldn't ask (blocked / offline)
-static int eshopSearch(u64 titleId, std::string& out_url);
+// With out_name only the name is looked up: out_url and the saved links stay as they are.
+static int eshopSearch(u64 titleId, std::string& out_url, std::string* out_name = nullptr);
 static int ecLinkStatus(const char* url);
 
 bool fetchEshopIconUrl(u64 titleId, std::string& out_url) {
@@ -156,7 +159,24 @@ static int ecLinkStatus(const char* url) {
     return -1;
 }
 
-static int eshopSearch(u64 titleId, std::string& out_url) {
+int getEshopName(u64 titleId, std::string& out_name) {
+    char titleIdStr[17];
+    snprintf(titleIdStr, sizeof(titleIdStr), "%016llx", (unsigned long long)titleId);
+    if (loadIconFromCache(titleIdStr, out_name, NAME_CACHE_PATH) && !out_name.empty())
+        return 1;
+    std::string unused;
+    int r = eshopSearch(titleId, unused, &out_name);
+#if defined(__SWITCH2__)
+    // Switch 1 games run under a 04... ID here, the store lists them as 01...
+    if (r == 0 && (titleId >> 56) == 0x04)
+        r = eshopSearch((titleId & 0x00FFFFFFFFFFFFFFULL) | 0x0100000000000000ULL, unused, &out_name);
+#endif
+    if (r > 0)
+        saveIconToCache(titleIdStr, out_name.c_str(), NAME_CACHE_PATH);
+    return r;
+}
+
+static int eshopSearch(u64 titleId, std::string& out_url, std::string* out_name) {
     char titleIdStr[17] = {0};
     snprintf(titleIdStr, sizeof(titleIdStr), "%016llx", (unsigned long long)titleId);
 
@@ -165,7 +185,7 @@ static int eshopSearch(u64 titleId, std::string& out_url) {
         "https://searching.nintendo-europe.com/en/select"
         "?q=application_id_s%%3A%s"
         "&wt=json&fq=type%%3AGAME"
-        "&fl=application_id_s%%2Cimage_url_sq_s%%2Curl"
+        "&fl=application_id_s%%2Cimage_url_sq_s%%2Curl%%2Ctitle"
         "&rows=5"
         "&sort=dates_released_dts+asc",
         titleIdStr);
@@ -231,6 +251,20 @@ static int eshopSearch(u64 titleId, std::string& out_url) {
                 json_object* doc = json_object_array_get_idx(docs, i);
                 json_object* app_id_obj;
                 json_object* img_obj;
+                if (out_name) {
+                    json_object* title_obj;
+                    if (json_object_object_get_ex(doc, "application_id_s", &app_id_obj) &&
+                        json_object_object_get_ex(doc, "title", &title_obj)) {
+                        const char* app_id = json_object_get_string(app_id_obj);
+                        const char* title = json_object_get_string(title_obj);
+                        if (app_id && title && title[0] && strcmp(app_id, titleIdStr) == 0) {
+                            *out_name = title;
+                            found = true;
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 if (json_object_object_get_ex(doc, "application_id_s", &app_id_obj) &&
                     json_object_object_get_ex(doc, "image_url_sq_s", &img_obj))
                 {
@@ -252,6 +286,10 @@ static int eshopSearch(u64 titleId, std::string& out_url) {
 
     json_object_put(root);
 
+    if (out_name) {
+        writeToLog("[eShop] Name of %s: %s", titleIdStr, found ? out_name->c_str() : "not in the EU eShop");
+        return found ? 1 : 0;
+    }
     if (found) {
         writeToLog("[eShop] Found icon for %s: %s", titleIdStr, out_url.c_str());
         saveIconToCache(titleIdStr, out_url.c_str());
@@ -923,31 +961,17 @@ Result get_app_info(AppInfo *info) {
 	Result rc = get_app_tid(info);
 	if (R_FAILED(rc)) return rc;
 	
-	NsApplicationControlData* appControlData = (NsApplicationControlData*)malloc(sizeof(NsApplicationControlData));
-	if (appControlData == NULL) return MAKERESULT(Module_Libnx, LibnxError_OutOfMemory);
-	
-	memset(appControlData, 0, sizeof(NsApplicationControlData));
-    u64 appControlDataSize = sizeof(NsApplicationControlData);
-    Result res = MAKERESULT(Module_Libnx, LibnxError_NotFound);
-	if (R_SUCCEEDED(nsGetApplicationControlData(NsApplicationControlSource_Storage, *out_tid, appControlData, appControlDataSize, &appControlDataSize))) {
-		// handles the compressed names of 21.0.0+ titles too (nacp_name.h)
-		if (nacp_title_name(&appControlData->nacp, consoleLanguageSlot(), info->title_name, sizeof(info->title_name))) {
-			res = 0;
-		} else {
-			const u8* n = (const u8*)&appControlData->nacp;
-			writeToLog("[SwitchRPC] No readable name for %016llX (names format %u, first bytes %02X %02X %02X %02X)",
-			           (unsigned long long)*out_tid, n[NACP_FORMAT_OFFSET], n[0], n[1], n[2], n[3]);
-		}
-	}
+	char diag[320];
+	info->name_found = title_name_from_ns(*out_tid, consoleLanguageSlot(), info->title_name, sizeof(info->title_name),
+	                                      diag, sizeof(diag));
+	// "0: ..." alone is the usual case; anything else shows which way worked, or why none did
+	if (!info->name_found || strstr(diag, ", "))
+		writeToLog("[SwitchRPC] Name of %016llX: %s (%s)", (unsigned long long)*out_tid,
+		           info->name_found ? info->title_name : "not readable", diag);
 	// still show *something* for a running title we can't read the name of
-	if (R_FAILED(res)) {
+	if (!info->name_found)
 		snprintf(info->title_name, sizeof(info->title_name), "%016llX", (unsigned long long)*out_tid);
-		res = 0;
-	}
-
-	free(appControlData);
-
-    return res;
+	return 0;
 }
 
 

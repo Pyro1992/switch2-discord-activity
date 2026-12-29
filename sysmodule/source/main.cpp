@@ -344,6 +344,11 @@ int main(int argc, char* argv[])
 
     char appName[513] = {0};    // NACP name cache for gameTid
     u64 appNameTid = 0;
+    // No readable name: the console is asked again a few times, then the store.
+    // Until one answers, the title ID stands in for the name.
+    const int NAME_TRIES = 3, STORE_TRIES = 3;
+    int nameTries = 0;          // lookups that failed for appNameTid, 0 = nothing left to do
+    u64 nameRetryAt = 0;
 
     auto playedNow = [&]() -> u64 {
         return played + (playStartRaw ? getRawNowSec() - playStartRaw : 0);
@@ -547,6 +552,25 @@ int main(int argc, char* argv[])
                     if (R_SUCCEEDED(get_app_info(&info))) {
                         memcpy(appName, info.title_name, sizeof(appName));
                         appNameTid = info.tid;
+                        nameTries = info.name_found ? 0 : 1;
+                        nameRetryAt = getRawNowSec() + 5;
+                    }
+                } else if (nameTries && getRawNowSec() >= nameRetryAt) {
+                    if (nameTries < NAME_TRIES) {
+                        nameTries++;
+                        nameRetryAt = getRawNowSec() + 5;
+                        if (R_SUCCEEDED(get_app_info(&info)) && info.name_found && info.tid == appNameTid) {
+                            memcpy(appName, info.title_name, sizeof(appName));
+                            nameTries = 0;
+                        }
+                    } else if (networkReady()) {
+                        std::string storeName;
+                        int r = getEshopName(info.tid, storeName);
+                        if (r > 0)
+                            snprintf(appName, sizeof(appName), "%s", storeName.c_str());
+                        // no answer: again in a minute, but not forever
+                        nameTries = r < 0 && nameTries < NAME_TRIES + STORE_TRIES - 1 ? nameTries + 1 : 0;
+                        nameRetryAt = getRawNowSec() + 60;
                     }
                 }
                 // the real album is a library applet: if it's open, it's in front

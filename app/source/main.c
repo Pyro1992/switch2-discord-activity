@@ -24,7 +24,7 @@
 #include <json-c/json.h>
 #include <json-c/json_util.h>
 #include "config.h"
-#include "nacp_name.h"
+#include "title_name.h"
 #include "qrcodegen.h"
 #include "ui.h"
 #include "update.h"
@@ -1397,8 +1397,13 @@ static bool lane_start(CURLM *m, Prep *p, Lane *l, u64 id, NsApplicationControlD
             if (l->icon) memcpy(l->icon, ctrl->icon, l->icon_len);
         }
     }
+    if (!strcmp(l->name, "?")) {
+        char name[0x201], diag[320];
+        if (title_name_from_ns(id, console_name_slot(), name, sizeof(name), diag, sizeof(diag)))
+            snprintf(l->name, sizeof(l->name), "%.*s", (int)ui_text_fit(name, 30, false), name);
+    }
 #if defined(__SWITCH2__)
-    // Switch 2 (Pyro1992's port, Kevin: the store first, most games played are Switch 2 ones): Nintendo's US store,
+    // Switch 2 (the store first, most games played there are Switch 2 ones): Nintendo's US store,
     // then tinfoil with the Switch 1 ID of a 04... title, then the title's own icon uploaded.
     if (!check) {
         l->nin_try = 0;
