@@ -773,8 +773,15 @@ Settings loadSettings() {
 }
 
 bool isDocked() {
-    ApmPerformanceMode mode;
-    return R_SUCCEEDED(apmGetPerformanceMode(&mode)) && mode == ApmPerformanceMode_Boost;
+    // Plain "apm", open for this one read. apmInitialize() also opens an ISession,
+    // and the console has few of those: every homebrew started from a game needs one.
+    Service apm;
+    if (R_FAILED(smGetService(&apm, "apm")))
+        return false;
+    u32 mode = ApmPerformanceMode_Normal;
+    const Result rc = serviceDispatchOut(&apm, 1, mode);  // GetPerformanceMode
+    serviceClose(&apm);
+    return R_SUCCEEDED(rc) && mode == ApmPerformanceMode_Boost;
 }
 
 u64 totalPlaytimeMinutes(u64 titleId) {

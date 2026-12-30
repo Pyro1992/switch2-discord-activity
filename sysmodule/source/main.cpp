@@ -152,7 +152,6 @@ void __appInit(void)
 	if (g_pdmReady) pdmqryExit();
 #endif
 	g_ldrReady = R_SUCCEEDED(ldrDmntInitialize());  // album vs hbmenu
-	apmInitialize();                                  // docked / handheld
 	psmInitialize();                                  // charger (battery saver)
 
 #if !defined(__SWITCH2__)
@@ -177,7 +176,6 @@ void __appExit(void)
     if (g_pdmReady) pdmqryExit();
 #endif
     if (g_ldrReady) ldrDmntExit();
-    apmExit();
     psmExit();
 
     discordDeleteHeadlessSession();
