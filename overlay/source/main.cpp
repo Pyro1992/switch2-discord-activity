@@ -50,7 +50,7 @@ const char *const SETTING_LABELS_DE[Set_Count] = {
     "Spielname", "TV / Handheld", "Gesamte Spielzeit", "Zeit während Pause", "eShop-Button",
     "\"(homebrew)\"-Hinweis", "Akku sparen",
 };
-const char *settingLabel(int i) { return g_lang == 2 ? SETTING_LABELS_DE[i] : settingLabel(i); }
+const char *settingLabel(int i) { return g_lang == 2 ? SETTING_LABELS_DE[i] : SETTING_LABELS[i][g_lang]; }
 
 void readLine(const char *path, char *out, size_t size, int skip = 0) {
     out[0] = '\0';
