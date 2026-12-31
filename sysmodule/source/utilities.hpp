@@ -106,6 +106,16 @@ AlbumState getAlbumState();
  */
 bool isHomebrewRunning();
 
+/**
+ * Switch 2: true while hbmenu / a .nro runs in place of the game that was started with R.
+ * The console reports that game then. Call it every poll: it keeps the last answer.
+ */
+#if defined(__SWITCH2__)
+bool isHomebrewInGame();
+#else
+inline bool isHomebrewInGame() { return false; }
+#endif
+
 /// What's on screen.
 enum Screen {
     Screen_Game,    ///< the game itself (or something it opened: keyboard, controller setup...)

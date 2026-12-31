@@ -538,6 +538,7 @@ int main(int argc, char* argv[])
             Want w;
             AppInfo info = {0};
             AlbumState album = getAlbumState();
+            const bool homebrew = isHomebrewInGame();
             if (album == Album_Homebrew) {
                 // hbmenu / .nro in the foreground (album applet) - hbloader
                 // doesn't tell us which .nro, so it's just "Homebrew"
@@ -546,7 +547,10 @@ int main(int argc, char* argv[])
                 strcpy(w.name, "Homebrew");
             } else if (R_SUCCEEDED(get_app_tid(&info)) && info.tid != 0) {
                 // a game is open - in front, or suspended behind HOME / eShop / ...
-                if (info.tid != appNameTid) {
+                if (homebrew) {
+                    // or hbmenu / a .nro in its place: no name to look up, and the game isn't running any more
+                    bank.clear();
+                } else if (info.tid != appNameTid) {
                     if (R_SUCCEEDED(get_app_info(&info))) {
                         memcpy(appName, info.title_name, sizeof(appName));
                         appNameTid = info.tid;
@@ -577,6 +581,10 @@ int main(int argc, char* argv[])
                 w.tid = info.tid;
                 w.screen = sc;
                 memcpy(w.name, appName, sizeof(w.name));
+                if (homebrew) {
+                    w.tid = HOMEBREW_TID;
+                    strcpy(w.name, "Homebrew");
+                }
                 // only one game runs at a time: forget banked time of closed ones
                 for (auto it = bank.begin(); it != bank.end();)
                     it = it->first != info.tid ? bank.erase(it) : std::next(it);
@@ -611,7 +619,12 @@ int main(int argc, char* argv[])
                 // must be seen on two polls in a row (~2 s) so a quick overlay
                 // or button press doesn't flicker the status - except the very
                 // first post and a newly launched game
+#if defined(__SWITCH2__)
+                // (not here: it could be hbmenu in its place, which takes a moment to know)
+                const bool newGame = false;
+#else
                 bool newGame = w.mode == Want_Play && w.tid != cur.tid;
+#endif
                 if (w == pending || cur.mode == Want_None || newGame)
                     apply(w);
                 pending = w;

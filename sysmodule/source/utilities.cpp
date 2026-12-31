@@ -5,6 +5,7 @@
 #include <fstream>
 #include <switch.h>
 #if defined(__SWITCH2__)
+#include <kaihen.h>
 #include <kaihen/plugin.h>
 #endif
 #include <json-c/json.h>
@@ -824,6 +825,40 @@ AlbumState getAlbumState() {
 bool isHomebrewRunning() {
     return getAlbumState() == Album_Homebrew;
 }
+
+#if defined(__SWITCH2__)
+// The homebrew loader keeps a session with HEN open for as long as it runs, and a game has none. HEN gives the
+// running application's process handle only if it has such a session, so whether it gives one is the answer.
+bool isHomebrewInGame() {
+    static Service hen;
+    static bool open = false, homebrew = false;
+    static int tries = 5;  // an older kaiHEN has no way to ask: don't try forever
+
+    if (!open && tries > 0) {
+        tries--;
+        Service ro;
+        Result rc = smGetService(&ro, "ldr:ro");
+        if (R_SUCCEEDED(rc)) {
+            rc = kaihenAttachProcess(&ro);
+            if (R_SUCCEEDED(rc)) rc = kaihenOpenHomebrewSession(&ro, &hen);
+            serviceClose(&ro);
+        }
+        open = R_SUCCEEDED(rc);
+        writeToLog("[SwitchRPC] Session with kaiHEN, to tell hbmenu from a game: 0x%X", rc);
+    }
+    if (!open) return false;
+
+    Handle process = INVALID_HANDLE;
+    const Result rc = henGetCurrentGameProcessHandle(&hen, &process);
+    if (R_SUCCEEDED(rc)) svcCloseHandle(process);  // an open one would keep the application's memory
+    if (rc == MAKERESULT(Module_Libnx, LibnxError_NotInitialized))
+        return homebrew;  // HEN can't look while something starts
+    if (R_SUCCEEDED(rc) != homebrew)
+        writeToLog("[SwitchRPC] The running application is %s (0x%X)", homebrew ? "no longer homebrew" : "homebrew", rc);
+    homebrew = R_SUCCEEDED(rc);
+    return homebrew;
+}
+#endif
 
 #define STATUS_PATH "sdmc:/config/switchrpc_status"
 static std::string g_statusState, g_statusText, g_statusIcon;
