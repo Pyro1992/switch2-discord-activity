@@ -14,6 +14,7 @@
 #include <curl/curl.h>
 
 #include "config.h"
+#include "hidden_games.h"
 
 #if defined(__SWITCH2__)
 // Switch 2 (Pyro1992's port, 2026-12-20): a kaiHEN plugin, sdmc:/kaihen/plugins/switch-discord-activity.nso, started
@@ -210,7 +211,7 @@ static bool isLoggedIn() {
 const int REFRESH_INTERVAL = 15 * 60;
 
 // What should be on Discord right now.
-// Want_Hidden = show nothing (turned off, or that case is switched off in the settings)
+// Want_Hidden = show nothing (turned off, that case is switched off in the settings, or a hidden game)
 enum WantMode { Want_None, Want_Play, Want_Paused, Want_Screen, Want_Hidden };
 
 struct Want {
@@ -517,8 +518,10 @@ int main(int argc, char* argv[])
         if (!wasLoggedIn && loggedIn)
             needCleanup = true;  // just logged in: drop what the old login couldn't
         wasLoggedIn = loggedIn;
-        if (!loggedIn)
+        if (!loggedIn) {
+            g_statusGame = 0;
             writeStatus("login", "Not logged in - open Switch Discord Activity and log in");
+        }
 
         // settings changed in the app: re-post everything with the new options
         Settings newCfg = loadSettings();
@@ -538,6 +541,7 @@ int main(int argc, char* argv[])
             Want w;
             AppInfo info = {0};
             AlbumState album = getAlbumState();
+            const bool homebrew = isHomebrewInGame();
             if (album == Album_Homebrew) {
                 // hbmenu / .nro in the foreground (album applet) - hbloader
                 // doesn't tell us which .nro, so it's just "Homebrew"
@@ -546,7 +550,10 @@ int main(int argc, char* argv[])
                 strcpy(w.name, "Homebrew");
             } else if (R_SUCCEEDED(get_app_tid(&info)) && info.tid != 0) {
                 // a game is open - in front, or suspended behind HOME / eShop / ...
-                if (info.tid != appNameTid) {
+                if (homebrew) {
+                    // or hbmenu / a .nro in its place: no name to look up, and the game isn't running any more
+                    bank.clear();
+                } else if (info.tid != appNameTid) {
                     if (R_SUCCEEDED(get_app_info(&info))) {
                         memcpy(appName, info.title_name, sizeof(appName));
                         appNameTid = info.tid;
@@ -577,6 +584,10 @@ int main(int argc, char* argv[])
                 w.tid = info.tid;
                 w.screen = sc;
                 memcpy(w.name, appName, sizeof(w.name));
+                if (homebrew) {
+                    w.tid = HOMEBREW_TID;
+                    strcpy(w.name, "Homebrew");
+                }
                 // only one game runs at a time: forget banked time of closed ones
                 for (auto it = bank.begin(); it != bank.end();)
                     it = it->first != info.tid ? bank.erase(it) : std::next(it);
@@ -604,14 +615,25 @@ int main(int argc, char* argv[])
                 w.mode = Want_Hidden;
                 w.docked = false;
                 snprintf(w.name, sizeof(w.name), "No game open - hidden (settings)");
+            } else if (hidden_has(w.tid)) {
+                w.mode = Want_Hidden;
+                w.screen = Screen_Game;
+                w.docked = false;
+                snprintf(w.name, sizeof(w.name), "Not shown on Discord: %.480s", std::string(w.name).c_str());
             }
+            g_statusGame = w.tid;
 
             u64 now = getRawNowSec();
             if (w != cur) {
                 // must be seen on two polls in a row (~2 s) so a quick overlay
                 // or button press doesn't flicker the status - except the very
                 // first post and a newly launched game
+#if defined(__SWITCH2__)
+                // (not here: it could be hbmenu in its place, which takes a moment to know)
+                const bool newGame = false;
+#else
                 bool newGame = w.mode == Want_Play && w.tid != cur.tid;
+#endif
                 if (w == pending || cur.mode == Want_None || newGame)
                     apply(w);
                 pending = w;
@@ -664,10 +686,12 @@ int main(int argc, char* argv[])
                 played += getRawNowSec() - playStartRaw;
                 playStartRaw = 0;
             }
+            // nothing of a hidden game, and nothing if the settings hide paused ones
+            const bool showPaused = gameTid != 0 && cfg.enabled && cfg.paused && !cfg.batterySaver && !hidden_has(gameTid);
 
             if (!networkReady()) {
                 writeToLog("[SwitchRPC] Sleep/shutdown without internet - nothing to send.");
-            } else if (g_shuttingDown || gameTid == 0 || !isLoggedIn() || !cfg.enabled || !cfg.paused || cfg.batterySaver) {
+            } else if (g_shuttingDown || !isLoggedIn() || !showPaused) {
                 // battery saver: one quick request and the radio can rest -
                 // no "paused" status that would need Discord to drop it later
                 writeToLog("[SwitchRPC] %s (PSC). Clearing Discord presence.", g_shuttingDown ? "Shutting down" : "Sleep imminent");
@@ -688,7 +712,7 @@ int main(int argc, char* argv[])
             }
             g_asleep = true;
             writeStatus("idle", g_shuttingDown ? "Console shutting down"
-                              : gameTid && !cfg.batterySaver && cfg.paused ? "Console asleep - shown as paused on Discord"
+                              : showPaused ? "Console asleep - shown as paused on Discord"
                               : "Console asleep");
 
             ueventSignal(&g_sleepPrepDone);
