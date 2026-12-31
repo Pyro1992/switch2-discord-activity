@@ -81,6 +81,7 @@ void ui_menu(const MenuModel *m) {
             break;
         case Item_Test:  snprintf(lbl, sizeof(lbl), "%s", tr(T_Test)); break;
         case Item_Icons: snprintf(lbl, sizeof(lbl), "%s", tr(T_Icons)); break;
+        case Item_Hidden: snprintf(lbl, sizeof(lbl), "%s", tr(T_Hidden)); break;
         case Item_Diag:  snprintf(lbl, sizeof(lbl), "%s", tr(T_Diag)); break;
         case Item_Update: snprintf(lbl, sizeof(lbl), "%s", "(no updates on Switch 2)"); break;
         default:         snprintf(lbl, sizeof(lbl), "%s", tr(T_Lang)); break;

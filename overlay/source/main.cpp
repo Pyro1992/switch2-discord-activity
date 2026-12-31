@@ -18,6 +18,7 @@
 #include <string>
 
 #include "config.h"
+#include "hidden_games.h"
 #include "settings.h"
 
 #define USER_PATH   "sdmc:/config/switchrpc_user"
@@ -27,7 +28,7 @@ namespace {
 
 int g_lang = 0;  // 0 = English, 1 = Japanese, 2 = German (overlay only, never saved)
 
-enum Text { T_On, T_Off, T_WhatToShow, T_LoggedIn, T_NotLoggedIn, T_Running, T_NotRunning, T_Live, T_AppHint, T_Restart, T_Count };
+enum Text { T_On, T_Off, T_WhatToShow, T_LoggedIn, T_NotLoggedIn, T_Running, T_NotRunning, T_Live, T_AppHint, T_Restart, T_HideGame, T_Count };
 
 const char *const TEXTS[T_Count][3] = {
     { "On", "オン", "An" },
@@ -40,6 +41,7 @@ const char *const TEXTS[T_Count][3] = {
     { "Live: %s", "表示中: %s", "Live: %s" },
     { "Log in, icons and updates: in the app", "ログイン・アイコン・アップデートはアプリで", "Anmelden und Icons: in der App" },
     { "Restart module", "モジュール再起動", "Modul neu starten" },
+    { "Hide this game", "このゲームを非表示", "Dieses Spiel verstecken" },
 };
 
 const char *tr(Text t) { return TEXTS[t][g_lang]; }
@@ -56,8 +58,10 @@ void readLine(const char *path, char *out, size_t size, int skip = 0) {
     out[0] = '\0';
     FILE *f = fopen(path, "r");
     if (!f) return;
-    for (int i = 0; i <= skip; i++)
-        if (!fgets(out, size, f)) { out[0] = '\0'; break; }
+    // whole lines, however long: the icon's address doesn't fit into `out`
+    for (int c = 0; skip > 0 && c != EOF; skip--)
+        while ((c = fgetc(f)) != '\n' && c != EOF) {}
+    if (!fgets(out, size, f)) out[0] = '\0';
     fclose(f);
     out[strcspn(out, "\r\n")] = '\0';
 }
@@ -123,13 +127,19 @@ struct State {
     char user[64] = "";
     bool running = false;
     char state[16] = "", text[160] = "";
+    u64 game = 0;          // the open game's title ID, 0 if none
+    bool hidden = false;   // on the list of games that never show up
 
     void refresh() {
         readLine(USER_PATH, user, sizeof(user));
         running = moduleRunning();
-        // status file: time, state, text, ...
+        // status file: time, state, text, icon, clock offset, open game
+        char id[32];
         readLine(STATUS_PATH, state, sizeof(state), 1);
         readLine(STATUS_PATH, text, sizeof(text), 2);
+        readLine(STATUS_PATH, id, sizeof(id), 5);
+        game = running ? std::strtoull(id, nullptr, 16) : 0;
+        hidden = hidden_has(game);
     }
 };
 
@@ -165,6 +175,15 @@ public:
             item->setStateChangedListener([this, i](bool on) { save(i, on); });
             m_items[i] = item;
             list->addItem(item);
+            if (i == Set_Enabled) {
+                m_hide = new tsl::elm::ToggleListItem(tr(T_HideGame), g_state.hidden, tr(T_On), tr(T_Off));
+                m_hide->setStateChangedListener([this](bool on) {
+                    if (g_state.game) hidden_set(g_state.game, on);
+                    g_state.hidden = hidden_has(g_state.game);
+                    if (g_state.hidden != on) m_hide->setState(g_state.hidden);  // no game open, or not saved
+                });
+                list->addItem(m_hide);
+            }
         }
 
 #if defined(__SWITCH2__)
@@ -190,6 +209,7 @@ public:
         // once a second: the module's status, and settings changed elsewhere (the app)
         if (m_frame++ % 60) return;
         g_state.refresh();
+        if (m_hide->getState() != g_state.hidden) m_hide->setState(g_state.hidden);
         bool now[Set_Count];
         settings_load(now, nullptr);
         for (int i = 0; i < Set_Count; i++)
@@ -212,6 +232,7 @@ private:
 
     bool m_set[Set_Count];
     tsl::elm::ToggleListItem *m_items[Set_Count] = {};
+    tsl::elm::ToggleListItem *m_hide = nullptr;
     u64 m_frame = 0;
 };
 

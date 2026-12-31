@@ -24,6 +24,7 @@
 #include <json-c/json.h>
 #include <json-c/json_util.h>
 #include "config.h"
+#include "hidden_games.h"
 #include "title_name.h"
 #include "qrcodegen.h"
 #include "ui.h"
@@ -392,7 +393,7 @@ static bool login_finish(Login *lg, char *user, size_t user_size) {
 
 // --- UI ------------------------------------------------------------------------
 
-typedef enum { Screen_Main, Screen_Login, Screen_Test, Screen_IconsAsk, Screen_Icons, Screen_Diag, Screen_Update } Screen;
+typedef enum { Screen_Main, Screen_Login, Screen_Test, Screen_IconsAsk, Screen_Icons, Screen_Hidden, Screen_Diag, Screen_Update } Screen;
 
 typedef struct {
     char fw[32], ams[32];
@@ -1415,6 +1416,22 @@ static bool lane_start(CURLM *m, Prep *p, Lane *l, u64 id, NsApplicationControlD
     return true;
 }
 
+// The IDs of every installed title (free them), *n of them.
+static u64 *installed_titles(s32 *n) {
+    u64 *ids = NULL;
+    static NsApplicationRecord recs[64];
+    s32 offset = 0, count = 0;
+    *n = 0;
+    while (R_SUCCEEDED(nsListApplicationRecord(recs, 64, offset, &count)) && count > 0) {
+        u64 *more = realloc(ids, sizeof(u64) * (*n + count));
+        if (!more) break;
+        ids = more;
+        for (s32 i = 0; i < count; i++) ids[(*n)++] = recs[i].application_id;
+        offset += count;
+    }
+    return ids;
+}
+
 // Goes through every installed title.
 //  - new titles only: titles done before are skipped (uploaded icons just get
 //    their link checked, and are redone if the host deleted them); titles known
@@ -1427,17 +1444,8 @@ static void prepare_icons(IconJob *j, PadState *pad, bool from_scratch) {
         return;
     }
     // every installed title first (cheap), then the network part
-    u64 *ids = NULL;
     s32 n = 0;
-    static NsApplicationRecord recs[64];
-    s32 offset = 0, count = 0;
-    while (R_SUCCEEDED(nsListApplicationRecord(recs, 64, offset, &count)) && count > 0) {
-        u64 *more = realloc(ids, sizeof(u64) * (n + count));
-        if (!more) break;
-        ids = more;
-        for (s32 i = 0; i < count; i++) ids[n++] = recs[i].application_id;
-        offset += count;
-    }
+    u64 *ids = installed_titles(&n);
     j->total = n;
 
     Prep p = { .j = j };
@@ -1542,6 +1550,107 @@ static void draw_icons_ask(void) {
     ui_frame_end();
 }
 
+#if defined(__SWITCH2__)
+// ---- hidden games ---------------------------------------------------------------
+// Homebrew and every installed title; the marked ones never show up on Discord (hidden_games.h).
+
+#define HIDDEN_ROWS 32
+
+typedef struct {
+    u64 id;
+    bool hidden;
+    char name[272];  // as wide as a row; "" = not asked yet
+} HiddenTitle;
+
+typedef struct {
+    HiddenTitle *t;
+    s32 n, sel;
+    bool ns;         // ns is open, for the names
+    bool failed;     // the last change couldn't be saved
+} HiddenList;
+
+// marks `id`, and the same game under its other ID
+static void hidden_mark(HiddenList *h, u64 id, bool hidden) {
+    for (s32 i = 0; i < h->n; i++)
+        if (hidden_key(h->t[i].id) == hidden_key(id)) h->t[i].hidden = hidden;
+}
+
+static void hidden_open(HiddenList *h) {
+    memset(h, 0, sizeof(*h));
+    h->ns = R_SUCCEEDED(nsInitialize());
+    s32 n = 0;
+    u64 *ids = h->ns ? installed_titles(&n) : NULL;
+    h->t = calloc(n + 1, sizeof(*h->t));
+    if (h->t) {
+        h->n = n + 1;
+        h->t[0].id = HIDDEN_HOMEBREW;
+        snprintf(h->t[0].name, sizeof(h->t[0].name), "Homebrew");
+        for (s32 i = 0; i < n; i++) h->t[i + 1].id = ids[i];
+    }
+    free(ids);
+    FILE *f = fopen(HIDDEN_PATH, "r");
+    if (!f) return;
+    u64 id;
+    while ((id = hidden_next(f)) != 0) hidden_mark(h, id, true);
+    fclose(f);
+}
+
+static void hidden_close(HiddenList *h) {
+    if (h->ns) nsExit();
+    free(h->t);
+    memset(h, 0, sizeof(*h));
+}
+
+static void hidden_input(HiddenList *h, u64 down) {
+    if (!h->n) return;
+    if (down & HidNpadButton_AnyDown) h->sel = (h->sel + 1) % h->n;
+    if (down & HidNpadButton_AnyUp)   h->sel = (h->sel + h->n - 1) % h->n;
+    if (down & HidNpadButton_AnyRight) h->sel = h->sel + HIDDEN_ROWS < h->n ? h->sel + HIDDEN_ROWS : h->n - 1;
+    if (down & HidNpadButton_AnyLeft)  h->sel = h->sel > HIDDEN_ROWS ? h->sel - HIDDEN_ROWS : 0;
+    if (down & HidNpadButton_A) {
+        const HiddenTitle *t = &h->t[h->sel];
+        h->failed = !hidden_set(t->id, !t->hidden);
+        if (!h->failed) hidden_mark(h, t->id, !t->hidden);
+    }
+}
+
+static void draw_hidden(HiddenList *h) {
+    static char rows[HIDDEN_ROWS][320];
+    char last[96];
+    const char *lines[HIDDEN_ROWS + 4];
+    int n = 0;
+    lines[n++] = tr_help(Item_Hidden);
+    lines[n++] = "";
+    // names are read as they come into view, a few per frame: the console takes a moment for each
+    int reads = 0;
+    const s32 top = h->sel / HIDDEN_ROWS * HIDDEN_ROWS;
+    for (s32 i = top; i < h->n && i < top + HIDDEN_ROWS; i++) {
+        HiddenTitle *t = &h->t[i];
+        if (!t->name[0] && reads < 2) {
+            char name[0x201], diag[320];
+            reads++;
+            if (title_name_from_ns(t->id, console_name_slot(), name, sizeof(name), diag, sizeof(diag)))
+                snprintf(t->name, sizeof(t->name), "%.*s", (int)ui_text_fit(name, 66, false), name);
+            else
+                snprintf(t->name, sizeof(t->name), "%016llX", (unsigned long long)t->id);
+        }
+        snprintf(rows[i - top], sizeof(rows[0]), "%s[%c] %s", i == h->sel ? "\x1b[47;30m" : t->hidden ? "\x1b[33m" : "",
+                 t->hidden ? 'x' : ' ', t->name[0] ? t->name : "...");
+        lines[n++] = rows[i - top];
+    }
+    if (h->n) {
+        // the ID too: the console's font can't show every name
+        if (h->failed) snprintf(last, sizeof(last), "\x1b[31m%s", tr(T_HiddenFail));
+        else snprintf(last, sizeof(last), "\x1b[90m%d/%d   %016llX", (int)h->sel + 1, (int)h->n, (unsigned long long)h->t[h->sel].id);
+        lines[n++] = "";
+        lines[n++] = last;
+    }
+    ui_frame_begin();
+    ui_lines(tr(T_Hidden), lines, n, tr(T_FooterHidden));
+    ui_frame_end();
+}
+#endif
+
 // ---- update ---------------------------------------------------------------------
 
 static void draw_update(const IconJob *j, bool finished) {
@@ -1645,6 +1754,9 @@ int main(int argc, char **argv) {
     Login lg = { .fd = -1 };
     static Test test;
     static IconJob icon_job, update_job;
+#if defined(__SWITCH2__)
+    HiddenList hidden = {0};
+#endif
     int sel = Item_Master;
     u64 frame = 0;
 
@@ -1693,6 +1805,11 @@ int main(int argc, char **argv) {
                     run_test(&test);
                 } else if (sel == Item_Icons) {
                     screen = Screen_IconsAsk;
+#if defined(__SWITCH2__)
+                } else if (sel == Item_Hidden) {
+                    hidden_open(&hidden);
+                    screen = Screen_Hidden;
+#endif
                 } else if (sel == Item_Diag) {
                     screen = Screen_Diag;
                 } else if (sel == Item_Update) {
@@ -1717,6 +1834,16 @@ int main(int argc, char **argv) {
             }
         } else if (screen == Screen_Icons || screen == Screen_Update) {
             if (down & (HidNpadButton_B | HidNpadButton_Plus)) { screen = Screen_Main; frame = 0; }
+#if defined(__SWITCH2__)
+        } else if (screen == Screen_Hidden) {
+            if (down & (HidNpadButton_B | HidNpadButton_Plus)) {
+                hidden_close(&hidden);
+                screen = Screen_Main;
+                frame = 0;
+            } else {
+                hidden_input(&hidden, down);
+            }
+#endif
         } else if (screen == Screen_Test) {
             if (down & (HidNpadButton_B | HidNpadButton_Plus)) { end_test(&test); screen = Screen_Main; frame = 0; }
         } else {  // login
@@ -1785,6 +1912,11 @@ int main(int argc, char **argv) {
         case Screen_Test:  draw_test(&test, true); break;
         case Screen_IconsAsk: draw_icons_ask(); break;
         case Screen_Icons: draw_icons(&icon_job, true); break;
+        case Screen_Hidden:
+#if defined(__SWITCH2__)
+            draw_hidden(&hidden);
+#endif
+            break;
         case Screen_Update: draw_update(&update_job, true); break;
         case Screen_Login: draw_login(&lg, NULL); break;
         }
@@ -1792,6 +1924,9 @@ int main(int argc, char **argv) {
     }
 
 done:
+#if defined(__SWITCH2__)
+    hidden_close(&hidden);
+#endif
     login_stop(&lg);
     end_test(&test);
     ui_exit();

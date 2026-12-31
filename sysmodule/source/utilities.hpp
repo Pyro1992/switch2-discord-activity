@@ -144,11 +144,14 @@ const char* screenPausedLabel(Screen s);
 
 /**
  * Status for the Switch Discord Activity app, in sdmc:/config/switchrpc_status:
- * "<unix time>\n<state>\n<text>\n". state is live / error / idle / login.
+ * "<unix time>\n<state>\n<text>\n<icon>\n<clock offset>\n<open game's title ID>\n".
+ * state is live / error / idle / login.
  * Rewritten on every change and at least once a minute (heartbeat), so the
  * app can tell the module is alive.
  */
 void writeStatus(const char* state, const char* text);
+/// The open game for the status file's last line (0 if none): the overlay hides that one.
+extern u64 g_statusGame;
 void statusHeartbeat();
 
 typedef struct {

@@ -19,6 +19,9 @@ enum {
     Item_Login = Set_Count,
     Item_Test,
     Item_Icons,
+#if defined(__SWITCH2__)
+    Item_Hidden,  // only there: the SDL menu has no room for a seventh one
+#endif
     Item_Diag,
     Item_Update,
     Item_Lang,
@@ -53,6 +56,7 @@ typedef enum {
     T_LoginTitle, T_LoginStep1, T_LoginStep1b, T_LoginOr, T_LoginStep2, T_LoginStep3, T_FooterLogin,
     T_TestTitle, T_IconsTitle, T_DiagTitle,
     T_IconsAskNew, T_IconsAskNewDesc, T_IconsAskScratch, T_IconsAskScratchDesc, T_FooterIconsAsk,
+    T_Hidden, T_HiddenFail, T_FooterHidden,
     T_NotShowing,
     T_MsgSaved, T_MsgOn, T_MsgOff, T_MsgLoggedOut, T_MsgNoWifi, T_MsgLoginOk, T_MsgLoginFail, T_MsgFinishing,
     T_Count

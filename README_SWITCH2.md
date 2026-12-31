@@ -40,6 +40,7 @@ The overlay is built with [ppkantorski's libultrahand](https://github.com/ppkant
 - **"on Nintendo Switch 2"** on Discord.
 - **Game names:** on some consoles the usual query gives no name. The plugin and the app then ask with the newer one, and the plugin looks the name up in Nintendo's European store as a last resort.
 - **Icons:** the Switch 2 reports every game with a `04…` ID (Switch 1 games too). Icons come from **Nintendo's US store** first (the store pages are looked up through public DNS, 1.1.1.1 / 8.8.8.8, as SeedSwap does, because modded consoles usually block Nintendo in their own DNS; only the public web page is fetched, no console certificate or account), then **tinfoil** under the matching `0100…` ID, then the game's own icon uploaded. Discord doesn't show icons uploaded to catbox, so that is only the last resort.
+- **Hidden games:** *Hidden games* in the app lists homebrew and the installed games, and *Hide this game* in the overlay takes the open one. What is hidden never shows up on Discord, not even as paused. The list is `sdmc:/config/switchrpc_hidden.txt`, one title ID per line.
 - **App without SDL2** (there is none for Switch 2): a text UI with the QR code drawn in blocks. Languages English / German.
 - **No self-update** on Switch 2 (the published files are the Switch 1 ones).
 - Diagnostics: `sdmc:/switchrpc_log.txt` (plugin), `sdmc:/config/switchrpc-store-log.txt` (store lookups of the last *Prepare icons*).

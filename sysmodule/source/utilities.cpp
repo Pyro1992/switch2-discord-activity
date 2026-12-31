@@ -863,19 +863,22 @@ bool isHomebrewInGame() {
 #define STATUS_PATH "sdmc:/config/switchrpc_status"
 static std::string g_statusState, g_statusText, g_statusIcon;
 static u64 g_statusWritten = 0;
+u64 g_statusGame = 0;
+static u64 g_statusGameWritten = 0;
 
 static void flushStatus() {
     FILE* f = fopen(STATUS_PATH, "w");
     if (!f) return;
-    fprintf(f, "%llu\n%s\n%s\n%s\n%lld\n", (unsigned long long)getRawNowSec(), g_statusState.c_str(),
-            g_statusText.c_str(), g_lastIconUrl.c_str(), (long long)g_timeOffset);
+    fprintf(f, "%llu\n%s\n%s\n%s\n%lld\n%016llX\n", (unsigned long long)getRawNowSec(), g_statusState.c_str(),
+            g_statusText.c_str(), g_lastIconUrl.c_str(), (long long)g_timeOffset, (unsigned long long)g_statusGame);
     fclose(f);
+    g_statusGameWritten = g_statusGame;
     g_statusWritten = getRawNowSec();
 }
 
 void writeStatus(const char* state, const char* text) {
     if (g_statusState == state && g_statusText == text && g_statusIcon == g_lastIconUrl &&
-        getRawNowSec() - g_statusWritten < 60)
+        g_statusGameWritten == g_statusGame && getRawNowSec() - g_statusWritten < 60)
         return;
     g_statusState = state;
     g_statusText = text;
