@@ -706,7 +706,7 @@ Result HandleCommand(u32, const void*, size_t, void*, size_t*, void*) {
 }
 }  // namespace
 
-int main(int argc, char* argv[])
+static int pluginMain(void*)
 {
     Handle ready = INVALID_HANDLE, control = INVALID_HANDLE;
     Result rc = pluginRuntimeInitializeWithService(&ready, &control);
@@ -726,5 +726,12 @@ int main(int argc, char* argv[])
     pluginServiceStop(&service);
     pluginRuntimeExit();
     return result;
+}
+
+int main(int argc, char* argv[])
+{
+    // kaiHEN 1.0.0 starts plugins on a main thread stack of 8 KiB, and curl alone needs more
+    // than half of that. Same size as the Switch 1 module's stack (config.json).
+    return pluginRunWithStack(pluginMain, nullptr, 0x16000);
 }
 #endif

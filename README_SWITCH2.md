@@ -49,7 +49,7 @@ Nintendo Switch 2, kaiHEN built from ppkantorski's tree (December 2026), Ultraha
 
 ## Building
 
-devkitPro with the Switch 2 homebrew toolchain (libounce with its `switch2_rules`, libkaihen / libkaihen_plugin):
+devkitPro with the Switch 2 homebrew toolchain (libounce with its `switch2_rules`, libkaihen / libkaihen_plugin from kaiHEN 1.0.0 or later):
 
 ```sh
 git submodule update --init                       # libultrahand for the overlay
